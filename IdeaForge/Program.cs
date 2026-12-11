@@ -1,8 +1,18 @@
+using IdeaForge.Services;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddRazorPages();
 builder.Services.AddHttpClient();
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddSession(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.IsEssential = true;
+    options.IdleTimeout = TimeSpan.FromHours(2);
+});
+builder.Services.AddSingleton<InventionProjectStore>();
 
 var app = builder.Build();
 
@@ -16,8 +26,10 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-app.UseRouting();
+app.UseStaticFiles();
 
+app.UseSession();
+app.UseRouting();
 app.UseAuthorization();
 
 app.MapStaticAssets();
