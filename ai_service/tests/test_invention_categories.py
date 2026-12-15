@@ -9,6 +9,8 @@ from main import (
     design_idea,
     estimate_cost,
     get_materials,
+    app,
+    health,
     online_prices,
 )
 
@@ -29,6 +31,14 @@ class InventionCategoryTests(unittest.TestCase):
         for expected_category, idea in self.examples.items():
             with self.subTest(category=expected_category):
                 self.assertEqual(classify_invention(idea), expected_category)
+
+    def test_health_endpoint_returns_healthy_status(self):
+        self.assertIn("/health", app.openapi()["paths"])
+        result = health()
+        self.assertEqual(result["status"], "healthy")
+        self.assertEqual(result["service"], "IdeaForge AI Service")
+        self.assertIn(result["ai_status"], {"ready", "unconfigured"})
+        self.assertEqual(result["ai_ready"], result["ai_status"] == "ready")
 
     def test_all_idea_endpoints_share_the_same_category(self):
         endpoints = (
@@ -68,8 +78,186 @@ class InventionCategoryTests(unittest.TestCase):
         self.assertTrue(any("tank" in material.lower() for material in materials["materials"]))
         self.assertTrue(any("pump" in step.lower() for step in construction["steps"]))
 
+    def test_blueprints_are_prompt_specific_for_distinct_inventions(self):
+        examples = {
+            "streetlight": (
+                "A solar-powered automatic streetlight with a motion sensor.",
+                {"Pole and Weatherproof Mounts", "LED Streetlight Head", "Solar Panel", "Battery", "Motion Sensor", "Lighting Controller"},
+            ),
+            "dustbin": (
+                "A smart dustbin that automatically opens when someone approaches.",
+                {"Waste Storage Compartment", "Hinged Automatic Lid", "Lid Motor and Linkage", "Proximity Sensor", "Lid Controller and Close Timer", "Protected Power Supply"},
+            ),
+            "incubator": (
+                "An automatic egg incubator that controls temperature and humidity.",
+                {"Incubation Chamber", "Egg Trays", "Heating Element", "Temperature Sensor", "Humidity Sensor", "Circulation Fan", "Water Container"},
+            ),
+            "security_robot": (
+                "A security robot that patrols a building.",
+                {"Robot Chassis", "Drive Motors", "Security Camera", "Motion Sensor", "Robot Controller", "Battery"},
+            ),
+            "irrigation": (
+                "A water irrigation system for small farms.",
+                {"Collection System", "Storage Tank", "Water Pump", "Water Pipes", "Crop Area", "Moisture Sensor", "Control Unit"},
+            ),
+        }
+        component_sets = []
+
+        for label, (idea, expected_components) in examples.items():
+            with self.subTest(invention=label):
+                design = design_idea(IdeaRequest(idea=idea))
+                components = design["components"]
+                component_names = {component["name"] for component in components}
+                component_sets.append(component_names)
+
+                self.assertTrue(expected_components.issubset(component_names))
+                self.assertEqual(design["original_idea"], idea)
+                self.assertEqual(design["design_title"], idea)
+                self.assertTrue(design["design_summary"])
+                self.assertTrue(design["connections"])
+                self.assertTrue(all(component["purpose"] for component in components))
+                self.assertTrue(all(
+                    0 <= connection["from_index"] < len(components)
+                    and 0 <= connection["to_index"] < len(components)
+                    and connection["from_index"] != connection["to_index"]
+                    and connection["label"]
+                    for connection in design["connections"]
+                ))
+
+        self.assertEqual(len(component_sets), len({frozenset(names) for names in component_sets}))
+
+    def test_blueprint_only_adds_features_supported_by_the_prompt(self):
+        simple_streetlight = design_idea(IdeaRequest(idea="A streetlight."))
+        simple_incubator = design_idea(IdeaRequest(idea="An egg incubator that controls temperature."))
+        streetlight_components = {component["name"] for component in simple_streetlight["components"]}
+        incubator_components = {component["name"] for component in simple_incubator["components"]}
+
+        self.assertEqual(streetlight_components, {"Streetlight Pole", "LED Lamp"})
+        self.assertNotIn("solar", simple_streetlight["design_summary"].lower())
+        self.assertNotIn("motion sensor", simple_streetlight["design_summary"].lower())
+        self.assertIn("Temperature Sensor", incubator_components)
+        self.assertNotIn("Humidity Sensor", incubator_components)
+        self.assertNotIn("humidity", simple_incubator["design_summary"].lower())
+
+    def test_unseen_prompt_parts_are_extracted_into_the_blueprint(self):
+        idea = "A compact orchard fruit sorter with pneumatic grippers and a bruising sensor."
+        design = design_idea(IdeaRequest(idea=idea))
+        component_names = {component["name"] for component in design["components"]}
+
+        self.assertEqual(design["original_idea"], idea)
+        self.assertIn("Orchard Fruit Sorter Structure", component_names)
+        self.assertIn("Sorting Mechanism", component_names)
+        self.assertIn("Pneumatic Grippers", component_names)
+        self.assertIn("Bruising Sensor", component_names)
+
     def test_keyword_matching_uses_word_boundaries(self):
         self.assertEqual(classify_invention("A scarf organizer for travel"), "other")
+
+    def test_invention_examples_get_relevant_categories(self):
+        self.assertEqual(
+            classify_invention("A smart dustbin that opens automatically"),
+            "recycling",
+        )
+        self.assertEqual(
+            classify_invention("An automatic egg incubator"),
+            "agriculture",
+        )
+
+    def test_four_requested_inventions_share_specific_analysis_design_and_build_guidance(self):
+        examples = (
+            {
+                "idea": "A smart medicine dispenser that reminds users when to take their medicine, automatically opens the correct medicine compartment at the scheduled time, and sends an alert when a dose is missed.",
+                "category": "household",
+                "blueprint_type": "medicine_dispenser",
+                "components": {
+                    "Medicine Storage Compartments", "Timer and Display",
+                    "Dispenser Controller", "Automatic Dispensing Mechanism",
+                    "Audible and Missed-Dose Alert",
+                },
+                "analysis_terms": ("missed", "dose", "compartment"),
+                "material_terms": ("compartment", "timer", "motor"),
+                "construction_terms": ("compartment", "controller", "missed-dose"),
+            },
+            {
+                "idea": "A solar-powered streetlight that uses sunlight to charge a battery during the day and automatically turns on at night.",
+                "category": "energy",
+                "blueprint_type": "solar_streetlight",
+                "components": {
+                    "Solar Panel", "Charge Controller", "Battery", "Light Sensor",
+                    "Lighting Controller", "LED Streetlight Head",
+                },
+                "analysis_terms": ("battery", "light sensor", "dusk"),
+                "material_terms": ("solar panel", "battery", "light sensor"),
+                "construction_terms": ("charge controller", "dusk", "battery"),
+            },
+            {
+                "idea": "A smart dustbin that detects when someone approaches and automatically opens its lid before closing it again.",
+                "category": "recycling",
+                "blueprint_type": "smart_dustbin",
+                "components": {
+                    "Proximity Sensor", "Lid Controller and Close Timer",
+                    "Lid Motor and Linkage", "Hinged Automatic Lid",
+                    "Waste Storage Compartment", "Protected Power Supply",
+                },
+                "analysis_terms": ("proximity", "motor", "close"),
+                "material_terms": ("proximity sensor", "motor", "hinged lid"),
+                "construction_terms": ("sensor", "motor", "close delay"),
+            },
+            {
+                "idea": "An automatic irrigation system that detects dry soil and switches on a water pump to irrigate crops automatically.",
+                "category": "water",
+                "blueprint_type": "automatic_irrigation",
+                "components": {
+                    "Water Storage Tank", "Water Pump", "Main Water Pipe",
+                    "Crop Drip Lines", "Soil Moisture Sensor",
+                    "Irrigation Controller", "Pump Relay and Protection",
+                },
+                "analysis_terms": ("dry soil", "pump", "moisture"),
+                "material_terms": ("water pump", "soil moisture", "drip"),
+                "construction_terms": ("moisture", "relay", "leak"),
+            },
+        )
+
+        for example in examples:
+            with self.subTest(invention=example["blueprint_type"]):
+                request = IdeaRequest(idea=example["idea"])
+                analysis = analyze_idea(request)
+                design = design_idea(request)
+                materials = get_materials(request)
+                construction = construction_guide(request)
+                costs = estimate_cost(request)
+
+                self.assertEqual(analysis["category"], example["category"])
+                self.assertTrue(analysis["success"])
+                self.assertFalse(analysis["needs_clarification"])
+                self.assertTrue(all(term in analysis["problem"].lower()
+                                    or term in analysis["solution"].lower()
+                                    or term in analysis["purpose"].lower()
+                                    or any(term in item.lower() for item in analysis["improvements"])
+                                    for term in example["analysis_terms"]))
+                self.assertEqual(design["blueprint_type"], example["blueprint_type"])
+                self.assertEqual(design["original_idea"], example["idea"])
+                self.assertTrue(example["components"].issubset(
+                    {component["name"] for component in design["components"]}
+                ))
+                self.assertTrue(design["connections"])
+                self.assertTrue(all(connection["label"] for connection in design["connections"]))
+                self.assertEqual(materials["category"], example["category"])
+                self.assertTrue(all(term in " ".join(materials["materials"]).lower()
+                                    for term in example["material_terms"]))
+                self.assertEqual(construction["category"], example["category"])
+                self.assertTrue(all(term in " ".join(construction["steps"]).lower()
+                                    for term in example["construction_terms"]))
+                self.assertEqual(costs["category"], example["category"])
+                self.assertGreater(costs["total_estimated_cost"], 0)
+
+    def test_unclear_idea_requests_more_information(self):
+        analysis = analyze_idea(IdeaRequest(idea="Something useful"))
+
+        self.assertTrue(analysis["success"])
+        self.assertTrue(analysis["needs_clarification"])
+        self.assertIn("who is it for", analysis["clarification_question"].lower())
+        self.assertIn("not generated by a real ai model", analysis["status"].lower())
 
     def test_water_category_wins_for_irrigation_with_solar_power(self):
         self.assertEqual(classify_invention("A solar-powered irrigation pump"), "water")

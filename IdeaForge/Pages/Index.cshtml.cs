@@ -13,11 +13,19 @@ public sealed class IndexModel : PageModel
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly InventionProjectStore _projectStore;
+    private readonly string _aiServiceBaseUrl;
 
-    public IndexModel(IHttpClientFactory httpClientFactory, InventionProjectStore projectStore)
+    public IndexModel(
+        IHttpClientFactory httpClientFactory,
+        InventionProjectStore projectStore,
+        IConfiguration configuration)
     {
         _httpClientFactory = httpClientFactory;
         _projectStore = projectStore;
+        var configuredBaseUrl = configuration["IdeaForge:AiServiceBaseUrl"];
+        _aiServiceBaseUrl = string.IsNullOrWhiteSpace(configuredBaseUrl)
+            ? "http://127.0.0.1:8000"
+            : configuredBaseUrl.TrimEnd('/');
     }
 
     [BindProperty]
@@ -26,14 +34,19 @@ public sealed class IndexModel : PageModel
     [BindProperty]
     public string ProjectName { get; set; } = "";
 
+    [BindProperty]
+    public string SaveReturnSection { get; set; } = "analysis";
+
     public string Section { get; private set; } = "analysis";
     public string Message { get; private set; } = "";
+    public bool MessageIsError { get; private set; }
     public InventionProject? CurrentProject { get; private set; }
     public IReadOnlyList<InventionProject> SavedProjects { get; private set; } = Array.Empty<InventionProject>();
 
     public async Task OnGetAsync(string? section, Guid? projectId)
     {
         Section = NormalizeSection(section);
+        SaveReturnSection = NormalizeWorkflowSection(Section);
         if (Section == "my-projects")
         {
             SavedProjects = await _projectStore.GetAllAsync(HttpContext.RequestAborted);
@@ -46,6 +59,7 @@ public sealed class IndexModel : PageModel
             if (savedProject is null)
             {
                 Message = "That saved invention project could not be found.";
+                MessageIsError = true;
                 return;
             }
 
@@ -71,6 +85,7 @@ public sealed class IndexModel : PageModel
         if (string.IsNullOrWhiteSpace(Idea))
         {
             Message = "Please describe your invention idea first.";
+            MessageIsError = true;
             return Page();
         }
 
@@ -85,37 +100,28 @@ public sealed class IndexModel : PageModel
 
         try
         {
-            project.Analysis = await PostAsync<AnalysisResult>(client, "/analyze", project.Idea);
-            project.Design = await PostAsync<DesignResult>(client, "/design", project.Idea);
-            project.Materials = await PostAsync<MaterialsResult>(client, "/materials", project.Idea);
-            project.Construction = await PostAsync<ConstructionResult>(client, "/construction", project.Idea);
-            project.Costs = await PostAsync<CostEstimate>(client, "/cost", project.Idea);
-            project.Category = project.Design.Category;
-
-            try
-            {
-                var priceResponse = await client.GetAsync("http://127.0.0.1:8000/online-prices", HttpContext.RequestAborted);
-                if (priceResponse.IsSuccessStatusCode)
+            var plan = await PostAsync<DevelopmentPlanResult>(client, "/develop", project.Idea);
+            project.Analysis = plan.Analysis;
+            project.Design = plan.Design;
+            project.Materials = plan.Materials;
+            project.Construction = plan.Construction;
+            project.Costs = plan.Costs;
+            project.Category = plan.Category;
+            project.AiMode = plan.AiMode;
+            project.AiModel = plan.Model;
+            project.SupplierMessage = plan.SupplierMessage;
+            project.SupplierProducts = plan.Materials.BillOfMaterials
+                .Where(item => item.PriceStatus == "available" && item.UnitPrice.HasValue)
+                .Select(item => new SupplierProduct
                 {
-                    var prices = await priceResponse.Content.ReadFromJsonAsync<SupplierPricesResult>(JsonOptions, HttpContext.RequestAborted);
-                    if (prices?.Success == true)
-                    {
-                        project.SupplierProducts = prices.Products;
-                    }
-                    else
-                    {
-                        project.SupplierMessage = prices?.Message ?? "Supplier prices are temporarily unavailable.";
-                    }
-                }
-                else
-                {
-                    project.SupplierMessage = $"Supplier prices are temporarily unavailable (HTTP {(int)priceResponse.StatusCode}).";
-                }
-            }
-            catch (HttpRequestException)
-            {
-                project.SupplierMessage = "Supplier prices could not be reached. The rest of your invention plan is available.";
-            }
+                    Product = item.Name,
+                    Price = item.UnitPrice!.Value,
+                    Currency = item.Currency,
+                    Supplier = item.Supplier,
+                    ProductSource = item.ProductLink,
+                    CheckedAt = item.PriceCheckedAt
+                })
+                .ToList();
 
             WriteWorkflowToSession(project);
             SetCurrentProject(project);
@@ -124,18 +130,20 @@ public sealed class IndexModel : PageModel
         }
         catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException)
         {
-            Message = $"Could not generate the complete invention plan: {exception.Message}";
+            Message = $"Could not generate the invention plan: {exception.Message}";
+            MessageIsError = true;
             return Page();
         }
     }
 
     public async Task<IActionResult> OnPostSaveProjectAsync()
     {
+        Section = NormalizeWorkflowSection(SaveReturnSection);
         var project = ReadWorkflowFromSession();
         if (project is null)
         {
             Message = "There is no generated invention plan to save. Submit an idea first.";
-            Section = "analysis";
+            MessageIsError = true;
             return Page();
         }
 
@@ -147,16 +155,14 @@ public sealed class IndexModel : PageModel
             await _projectStore.SaveAsync(project, HttpContext.RequestAborted);
             WriteWorkflowToSession(project);
             SetCurrentProject(project);
-            Section = "my-projects";
-            SavedProjects = await _projectStore.GetAllAsync(HttpContext.RequestAborted);
             Message = "Project saved to My Projects.";
             return Page();
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Message = $"Could not save your project: {exception.Message}";
+            MessageIsError = true;
             SetCurrentProject(project);
-            Section = "analysis";
             return Page();
         }
     }
@@ -164,13 +170,15 @@ public sealed class IndexModel : PageModel
     private async Task<T> PostAsync<T>(HttpClient client, string path, string idea)
     {
         using var response = await client.PostAsJsonAsync(
-            $"http://127.0.0.1:8000{path}",
+            $"{_aiServiceBaseUrl}{path}",
             new { idea },
             HttpContext.RequestAborted);
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new InvalidOperationException($"{path} returned HTTP {(int)response.StatusCode}.");
+            var errorMessage = await response.Content.ReadAsStringAsync(HttpContext.RequestAborted);
+            throw new InvalidOperationException(
+                $"{path} returned HTTP {(int)response.StatusCode}: {errorMessage}");
         }
 
         var result = await response.Content.ReadFromJsonAsync<T>(JsonOptions, HttpContext.RequestAborted)
@@ -216,5 +224,11 @@ public sealed class IndexModel : PageModel
         return allowedSections.Contains(section, StringComparer.OrdinalIgnoreCase)
             ? section!.ToLowerInvariant()
             : "analysis";
+    }
+
+    private static string NormalizeWorkflowSection(string? section)
+    {
+        var normalized = NormalizeSection(section);
+        return normalized == "my-projects" ? "analysis" : normalized;
     }
 }

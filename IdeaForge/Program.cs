@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using System.Text.Json;
 using IdeaForge.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -32,25 +34,75 @@ app.UseSession();
 app.UseRouting();
 app.UseAuthorization();
 
-app.MapStaticAssets();
-app.MapRazorPages()
-   .WithStaticAssets();
-app.MapGet("/api/ai/status", async (IHttpClientFactory factory) =>
-{
-    var client = factory.CreateClient();
+app.MapRazorPages();
 
+var aiServiceHealthUrl = builder.Configuration["IdeaForge:AiServiceHealthUrl"];
+if (string.IsNullOrWhiteSpace(aiServiceHealthUrl))
+{
+    aiServiceHealthUrl = "http://127.0.0.1:8000/health";
+}
+
+app.MapGet("/api/ai/status", async (IHttpClientFactory factory, CancellationToken cancellationToken) =>
+{
     try
     {
-        var response = await client.GetAsync("http://127.0.0.1:8000/");
+        using var response = await factory.CreateClient().GetAsync(aiServiceHealthUrl, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return ServiceUnavailable($"Python AI service returned HTTP {(int)response.StatusCode}.");
+        }
 
-        var result = await response.Content.ReadAsStringAsync();
+        try
+        {
+            var health = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            if (health.ValueKind == JsonValueKind.Object
+                && health.TryGetProperty("status", out var status)
+                && status.ValueKind == JsonValueKind.String
+                && status.GetString() == "healthy"
+                && health.TryGetProperty("ai_ready", out var aiReady)
+                && aiReady.ValueKind == JsonValueKind.True)
+            {
+                var mode = health.TryGetProperty("ai_mode", out var aiMode)
+                    && aiMode.ValueKind == JsonValueKind.String
+                    ? aiMode.GetString()
+                    : "openai";
+                return Results.Ok(new
+                {
+                    status = mode == "openai" ? "healthy" : "fallback",
+                    mode,
+                    message = mode == "openai"
+                        ? "Python service and OpenAI invention generation are ready."
+                        : "Python service is ready in explicitly selected rule-based fallback mode."
+                });
+            }
+            if (health.ValueKind == JsonValueKind.Object
+                && health.TryGetProperty("status", out status)
+                && status.ValueKind == JsonValueKind.String
+                && status.GetString() == "healthy")
+            {
+                return ServiceUnavailable("Python is running, but OpenAI is not configured for invention generation.");
+            }
+        }
+        catch (JsonException)
+        {
+            return ServiceUnavailable("Python AI service returned invalid health data.");
+        }
 
-        return Results.Content(result, "application/json");
+        return ServiceUnavailable("Python AI service reported an unhealthy status.");
     }
-    catch
+    catch (HttpRequestException)
     {
-        return Results.Problem("Python AI service is not available.");
+        return ServiceUnavailable("Python AI service is unavailable.");
+    }
+    catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+    {
+        return ServiceUnavailable("Python AI service health check timed out.");
     }
 });
+
+static IResult ServiceUnavailable(string message) =>
+    Results.Json(
+        new { status = "unhealthy", message },
+        statusCode: StatusCodes.Status503ServiceUnavailable);
 
 app.Run();

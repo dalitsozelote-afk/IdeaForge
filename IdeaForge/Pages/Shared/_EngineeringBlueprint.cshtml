@@ -1,0 +1,363 @@
+@model IdeaForge.Models.DesignResult
+@{
+    var title = Model.DesignTitle;
+    var solarIrrigationVisibility = Model.Components.Exists(component => component.Name == "Solar Panel")
+        ? "inline"
+        : "none";
+}
+
+<div class="blueprint-scroll">
+    @if (Model.BlueprintType == "ai_layout")
+    {
+        <svg class="component-blueprint physical-blueprint ai-blueprint"
+             viewBox="0 0 1000 600"
+             xmlns="http://www.w3.org/2000/svg"
+             role="img"
+             aria-label="AI-generated conceptual invention layout for @title">
+            <defs>
+                <pattern id="aiBlueprintGrid" width="25" height="25" patternUnits="userSpaceOnUse">
+                    <path d="M25 0H0V25" fill="none" stroke="#164e72" stroke-width=".7" />
+                </pattern>
+                <marker id="aiBlueprintArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                    <path d="M0 0V6L9 3Z" fill="#38bdf8" />
+                </marker>
+            </defs>
+            <rect width="1000" height="600" rx="15" fill="#071426" />
+            <rect width="1000" height="600" rx="15" fill="url(#aiBlueprintGrid)" />
+            <text x="500" y="34" fill="#fff" font-size="21" font-weight="bold" text-anchor="middle">@title</text>
+            <text x="500" y="58" fill="#7dd3fc" font-size="12" text-anchor="middle">CONCEPTUAL SYSTEM LAYOUT · NOT A CERTIFIED ENGINEERING DRAWING</text>
+
+            @foreach (var connection in Model.Connections)
+            {
+                if (connection.FromIndex >= 0 && connection.FromIndex < Model.Components.Count
+                    && connection.ToIndex >= 0 && connection.ToIndex < Model.Components.Count
+                    && connection.FromIndex != connection.ToIndex)
+                {
+                    var source = Model.Components[connection.FromIndex];
+                    var target = Model.Components[connection.ToIndex];
+                    var stroke = connection.ConnectionType switch
+                    {
+                        "power" => "#fbbf24",
+                        "control" => "#c084fc",
+                        "data" => "#a78bfa",
+                        "material" => "#38bdf8",
+                        _ => "#7dd3fc"
+                    };
+                    var dash = connection.ConnectionType is "data" or "control" ? "7 5" : "none";
+                    var middleX = (source.X + target.X) / 2.0;
+                    var middleY = (source.Y + target.Y) / 2.0;
+                    <g>
+                        <title>@source.Name — @connection.Label — @target.Name</title>
+                        <path d="M @source.X @source.Y Q @middleX @(middleY - 18) @target.X @target.Y"
+                              fill="none" stroke="@stroke" stroke-width="2.5" stroke-dasharray="@dash"
+                              marker-end="url(#aiBlueprintArrow)" />
+                        <text x="@middleX" y="@(middleY - 24)" fill="@stroke" font-size="11" text-anchor="middle">@connection.Label</text>
+                    </g>
+                }
+            }
+
+            @foreach (var component in Model.Components)
+            {
+                <g transform="translate(@component.X @component.Y)">
+                    <title>@component.Purpose</title>
+                    @switch (component.Role)
+                    {
+                        case "storage":
+                            <path d="M-43-24 Q0-38 43-24 V20 Q0 34-43 20Z" fill="#102b49" stroke="#38bdf8" stroke-width="3" />
+                            <ellipse cx="0" cy="-24" rx="43" ry="12" fill="#172554" stroke="#38bdf8" stroke-width="3" />
+                            <path d="M-38 0 Q0 12 38 0" fill="none" stroke="#60a5fa" stroke-width="2" />
+                            break;
+                        case "sensor":
+                            <circle r="28" fill="#172554" stroke="#a78bfa" stroke-width="3" />
+                            <circle r="9" fill="#c4b5fd" />
+                            <path d="M-39-15 Q-58 0-39 15 M39-15 Q58 0 39 15" fill="none" stroke="#a78bfa" stroke-width="2" />
+                            break;
+                        case "controller":
+                            <rect x="-48" y="-28" width="96" height="56" rx="9" fill="#172554" stroke="#8b5cf6" stroke-width="3" />
+                            <rect x="-33" y="-13" width="44" height="25" rx="3" fill="#071426" stroke="#38bdf8" stroke-width="2" />
+                            <circle cx="27" cy="-9" r="4" fill="#4ade80" />
+                            <circle cx="27" cy="5" r="4" fill="#fbbf24" />
+                            break;
+                        case "power":
+                            <rect x="-38" y="-28" width="76" height="56" rx="6" fill="#102b49" stroke="#fbbf24" stroke-width="3" />
+                            <path d="M3-22L-14 3H-2L-7 22L15-5H3Z" fill="#fbbf24" />
+                            break;
+                        case "actuator":
+                            <circle r="28" fill="#102b49" stroke="#c084fc" stroke-width="3" />
+                            <circle r="8" fill="#c084fc" />
+                            <path d="M0-8V-22M8 0H22M0 8V22M-8 0H-22" stroke="#7dd3fc" stroke-width="4" />
+                            break;
+                        case "output":
+                            <path d="M-38-22H30L42-10V24H-38Z" fill="#172554" stroke="#38bdf8" stroke-width="3" />
+                            <path d="M-23 4H23M-14 14H14" stroke="#7dd3fc" stroke-width="3" />
+                            break;
+                        case "fluid_path":
+                            <path d="M-44-13H33V13H-44Z" fill="#102b49" stroke="#38bdf8" stroke-width="4" />
+                            <path d="M-25 0H25" stroke="#7dd3fc" stroke-width="3" marker-end="url(#aiBlueprintArrow)" />
+                            break;
+                        case "support":
+                            <path d="M-35-23H35V-14H-35ZM-27-14V23M27-14V23M-40 23H40" fill="#102b49" stroke="#7dd3fc" stroke-width="3" />
+                            break;
+                        default:
+                            <path d="M-43-22L0-38L43-22V24H-43Z" fill="#102b49" stroke="#38bdf8" stroke-width="3" />
+                            <path d="M-30 23V-12L0-25L30-12V23" fill="none" stroke="#8b5cf6" stroke-width="2" />
+                            break;
+                    }
+                    <text x="0" y="52" fill="#fff" font-size="13" font-weight="bold" text-anchor="middle">@component.Name</text>
+                </g>
+            }
+            <text x="500" y="580" fill="#94a3b8" font-size="11" text-anchor="middle">@Model.PhysicalStructure</text>
+        </svg>
+    }
+    else if (Model.BlueprintType == "medicine_dispenser")
+    {
+        <svg class="component-blueprint physical-blueprint"
+             viewBox="0 0 1200 700"
+             xmlns="http://www.w3.org/2000/svg"
+             role="img"
+             aria-label="Physical concept drawing for @title">
+            <defs>
+                <pattern id="medicineGrid" width="25" height="25" patternUnits="userSpaceOnUse">
+                    <path d="M25 0H0V25" fill="none" stroke="#164e72" stroke-width=".7" />
+                </pattern>
+                <marker id="medicineArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                    <path d="M0 0V6L9 3Z" fill="#38bdf8" />
+                </marker>
+            </defs>
+            <rect width="1200" height="700" rx="15" fill="#071426" />
+            <rect width="1200" height="700" rx="15" fill="url(#medicineGrid)" />
+            <text x="600" y="42" fill="#fff" font-size="24" font-weight="bold" text-anchor="middle">SMART MEDICINE DISPENSER</text>
+            <text x="600" y="70" fill="#7dd3fc" font-size="14" text-anchor="middle">SCHEDULED DOSE · CONTROLLED RELEASE · MISSED-DOSE REMINDER</text>
+
+            <rect x="430" y="112" width="340" height="520" rx="24" fill="#102b49" stroke="#8b5cf6" stroke-width="4" />
+            <rect x="454" y="136" width="292" height="40" rx="10" fill="#172554" />
+            <text x="600" y="162" fill="#fff" font-size="18" font-weight="bold" text-anchor="middle">DOSE SCHEDULER</text>
+            <rect x="462" y="194" width="190" height="62" rx="8" fill="#071426" stroke="#38bdf8" stroke-width="2" />
+            <text x="557" y="220" fill="#7dd3fc" font-size="13" text-anchor="middle">NEXT DOSE</text>
+            <text x="557" y="242" fill="#fff" font-size="17" font-weight="bold" text-anchor="middle">08:00 · MORNING</text>
+            <rect x="670" y="194" width="60" height="62" rx="8" fill="#1e3a8a" stroke="#60a5fa" stroke-width="2" />
+            <circle cx="700" cy="215" r="7" fill="#c4b5fd" />
+            <path d="M685 238h30" stroke="#7dd3fc" stroke-width="3" />
+
+            <rect x="464" y="279" width="126" height="66" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="2" />
+            <rect x="610" y="279" width="126" height="66" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="2" />
+            <rect x="464" y="357" width="126" height="66" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="2" />
+            <rect x="610" y="357" width="126" height="66" rx="8" fill="#172554" stroke="#38bdf8" stroke-width="2" />
+            <text x="527" y="306" fill="#fff" font-size="13" text-anchor="middle">MORNING</text>
+            <text x="673" y="306" fill="#fff" font-size="13" text-anchor="middle">MIDDAY</text>
+            <text x="527" y="384" fill="#fff" font-size="13" text-anchor="middle">EVENING</text>
+            <text x="673" y="384" fill="#fff" font-size="13" text-anchor="middle">NIGHT</text>
+            <g fill="#c4b5fd">
+                <circle cx="510" cy="326" r="6" /><circle cx="530" cy="326" r="6" /><circle cx="550" cy="326" r="6" />
+                <circle cx="656" cy="326" r="6" /><circle cx="676" cy="326" r="6" /><circle cx="696" cy="326" r="6" />
+                <circle cx="510" cy="404" r="6" /><circle cx="530" cy="404" r="6" /><circle cx="550" cy="404" r="6" />
+                <circle cx="656" cy="404" r="6" /><circle cx="676" cy="404" r="6" /><circle cx="696" cy="404" r="6" />
+            </g>
+            <rect x="520" y="446" width="160" height="42" rx="8" fill="#1e3a8a" stroke="#60a5fa" stroke-width="2" />
+            <path d="M600 256v176M557 256v13M673 256v13M600 432v14" fill="none" stroke="#a78bfa" stroke-width="3" stroke-dasharray="6 5" />
+            <path d="M578 488v36h44v-36" fill="#0b1220" stroke="#38bdf8" stroke-width="3" />
+            <path d="M584 510q16-10 32 0" fill="none" stroke="#c4b5fd" stroke-width="5" />
+
+            <path d="M454 211H350L285 168" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="52" y="154" fill="#fff" font-size="18" font-weight="bold">Timer + display</text>
+            <text x="52" y="178" fill="#bfdbfe" font-size="14">Shows the next scheduled dose</text>
+            <path d="M464 310H348L282 302" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="52" y="281" fill="#fff" font-size="18" font-weight="bold">Medicine compartments</text>
+            <text x="52" y="305" fill="#bfdbfe" font-size="14">Separated, labeled doses</text>
+            <path d="M680 465H810L866 424" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="875" y="409" fill="#fff" font-size="18" font-weight="bold">Automatic dispensing</text>
+            <text x="875" y="433" fill="#bfdbfe" font-size="14">Controller releases one dose</text>
+            <path d="M700 222H810L866 254" fill="none" stroke="#a78bfa" stroke-width="2" />
+            <text x="875" y="244" fill="#fff" font-size="18" font-weight="bold">Controller</text>
+            <text x="875" y="268" fill="#bfdbfe" font-size="14">Selects the scheduled compartment</text>
+            <path d="M700 240H810L866 538" fill="none" stroke="#c084fc" stroke-width="2" stroke-dasharray="6 5" />
+            <text x="875" y="523" fill="#fff" font-size="18" font-weight="bold">Alarm + missed-dose alert</text>
+            <text x="875" y="547" fill="#bfdbfe" font-size="14">Reminder if a dose is not collected</text>
+            <text x="600" y="588" fill="#7dd3fc" font-size="14" text-anchor="middle">Collection tray · guarded release · protected low-voltage power</text>
+        </svg>
+    }
+    else if (Model.BlueprintType == "solar_streetlight")
+    {
+        <svg class="component-blueprint physical-blueprint"
+             viewBox="0 0 1200 700"
+             xmlns="http://www.w3.org/2000/svg"
+             role="img"
+             aria-label="Physical concept drawing for @title">
+            <defs>
+                <pattern id="streetlightGrid" width="25" height="25" patternUnits="userSpaceOnUse">
+                    <path d="M25 0H0V25" fill="none" stroke="#164e72" stroke-width=".7" />
+                </pattern>
+            </defs>
+            <rect width="1200" height="700" rx="15" fill="#071426" />
+            <rect width="1200" height="700" rx="15" fill="url(#streetlightGrid)" />
+            <text x="600" y="42" fill="#fff" font-size="24" font-weight="bold" text-anchor="middle">SOLAR-POWERED STREETLIGHT</text>
+            <text x="600" y="70" fill="#7dd3fc" font-size="14" text-anchor="middle">DAYTIME CHARGING · AUTOMATIC DUSK-TO-DAWN LIGHTING</text>
+
+            <circle cx="1010" cy="145" r="40" fill="#312e81" stroke="#c4b5fd" stroke-width="3" />
+            <path d="M1010 84v-22M1010 228v-22M949 145h-22M1093 145h-22M967 102l-16-16M1069 188l-16-16M1053 102l16-16M967 188l-16 16" stroke="#a78bfa" stroke-width="4" />
+            <path d="M390 124l160-50 72 106-162 50z" fill="#1e3a8a" stroke="#38bdf8" stroke-width="4" />
+            <path d="M430 112l71 106M471 99l72 106M511 86l72 107M408 151l161-50M428 183l161-50" stroke="#7dd3fc" stroke-width="2" />
+            <path d="M548 178l96 58M618 181l26 55" stroke="#c4b5fd" stroke-width="5" />
+            <path d="M626 206v410" stroke="#cbd5e1" stroke-width="24" />
+            <path d="M626 206h164q36 0 48 26l-18 20H650" fill="#334155" stroke="#7dd3fc" stroke-width="4" />
+            <path d="M680 249h146l-12 30H684z" fill="#fef3c7" stroke="#fbbf24" stroke-width="3" />
+            <path d="M702 267l-26 35M743 267l-13 43M783 267v38" stroke="#fbbf24" stroke-width="2" opacity=".8" />
+            <circle cx="668" cy="292" r="12" fill="#c4b5fd" stroke="#fff" stroke-width="2" />
+            <path d="M647 292q21-24 42 0M638 292q30-38 60 0" fill="none" stroke="#a78bfa" stroke-width="2" />
+
+            <rect x="658" y="493" width="180" height="73" rx="10" fill="#102b49" stroke="#8b5cf6" stroke-width="3" />
+            <rect x="674" y="509" width="69" height="41" rx="5" fill="#1e3a8a" stroke="#38bdf8" stroke-width="2" />
+            <rect x="754" y="509" width="69" height="41" rx="5" fill="#172554" stroke="#60a5fa" stroke-width="2" />
+            <text x="708" y="535" fill="#fff" font-size="11" text-anchor="middle">CHARGE</text>
+            <text x="788" y="535" fill="#fff" font-size="11" text-anchor="middle">BATTERY</text>
+            <path d="M550 179L588 229L682 509M668 304V493M734 530H770V308H782" fill="none" stroke="#a78bfa" stroke-width="3" stroke-dasharray="8 6" />
+
+            <path d="M456 154H310L250 188" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="42" y="176" fill="#fff" font-size="18" font-weight="bold">Solar panel</text>
+            <text x="42" y="200" fill="#bfdbfe" font-size="14">Charges the battery by day</text>
+            <path d="M658 530H496L430 562" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="52" y="552" fill="#fff" font-size="18" font-weight="bold">Charge controller + battery</text>
+            <text x="52" y="576" fill="#bfdbfe" font-size="14">Regulates and stores energy</text>
+            <path d="M790 228H895L944 270" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="954" y="264" fill="#fff" font-size="18" font-weight="bold">LED streetlight head</text>
+            <text x="954" y="288" fill="#bfdbfe" font-size="14">Provides nighttime lighting</text>
+            <path d="M668 292H885L944 380" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="954" y="370" fill="#fff" font-size="18" font-weight="bold">Light sensor</text>
+            <text x="954" y="394" fill="#bfdbfe" font-size="14">Detects dusk and dawn</text>
+            <path d="M810 520H900V470" fill="none" stroke="#c084fc" stroke-width="2" />
+            <text x="914" y="454" fill="#fff" font-size="18" font-weight="bold">Lighting controller</text>
+            <text x="914" y="478" fill="#bfdbfe" font-size="14">Switches LED from sensor signal</text>
+            <text x="626" y="654" fill="#7dd3fc" font-size="14" text-anchor="middle">Pole supports panel and lamp · protected wiring connects the control system</text>
+        </svg>
+    }
+    else if (Model.BlueprintType == "smart_dustbin")
+    {
+        <svg class="component-blueprint physical-blueprint"
+             viewBox="0 0 1200 700"
+             xmlns="http://www.w3.org/2000/svg"
+             role="img"
+             aria-label="Physical concept drawing for @title">
+            <defs>
+                <pattern id="dustbinGrid" width="25" height="25" patternUnits="userSpaceOnUse">
+                    <path d="M25 0H0V25" fill="none" stroke="#164e72" stroke-width=".7" />
+                </pattern>
+                <marker id="dustbinArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                    <path d="M0 0V6L9 3Z" fill="#c084fc" />
+                </marker>
+            </defs>
+            <rect width="1200" height="700" rx="15" fill="#071426" />
+            <rect width="1200" height="700" rx="15" fill="url(#dustbinGrid)" />
+            <text x="600" y="42" fill="#fff" font-size="24" font-weight="bold" text-anchor="middle">SMART AUTOMATIC DUSTBIN</text>
+            <text x="600" y="70" fill="#7dd3fc" font-size="14" text-anchor="middle">APPROACH DETECTION · MOTORIZED LID · TIMED CLOSING</text>
+
+            <path d="M407 258h395l-28 340H435z" fill="#102b49" stroke="#38bdf8" stroke-width="4" />
+            <path d="M452 306h305v246H452z" fill="#071426" stroke="#475569" stroke-width="2" />
+            <path d="M475 504q54-62 111-8t104-2q28-20 48 10v32H475z" fill="#334155" />
+            <path d="M388 246h430q22 0 22 15v20H388z" fill="#334155" stroke="#c4b5fd" stroke-width="4" transform="rotate(-7 604 256)" />
+            <path d="M402 236h30" stroke="#c4b5fd" stroke-width="9" />
+            <circle cx="428" cy="252" r="13" fill="#8b5cf6" stroke="#fff" stroke-width="3" />
+            <path d="M418 253q-36 20-48 54M411 248q-45 14-66 44M438 252q36 17 47 48" fill="none" stroke="#a78bfa" stroke-width="3" />
+
+            <path d="M766 272l40-24 22 16-28 31M804 264l28 30" fill="none" stroke="#fbbf24" stroke-width="8" />
+            <rect x="836" y="340" width="198" height="115" rx="12" fill="#172554" stroke="#8b5cf6" stroke-width="3" />
+            <rect x="854" y="356" width="78" height="80" rx="8" fill="#1e3a8a" stroke="#38bdf8" stroke-width="2" />
+            <rect x="945" y="356" width="70" height="80" rx="8" fill="#102b49" stroke="#60a5fa" stroke-width="2" />
+            <text x="893" y="402" fill="#fff" font-size="12" text-anchor="middle">CONTROL</text>
+            <text x="980" y="402" fill="#fff" font-size="12" text-anchor="middle">POWER</text>
+            <path d="M834 375H805L782 282M834 420H797L700 252" fill="none" stroke="#a78bfa" stroke-width="3" stroke-dasharray="8 6" />
+
+            <path d="M428 252H314L248 198" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="42" y="183" fill="#fff" font-size="18" font-weight="bold">Proximity sensor</text>
+            <text x="42" y="207" fill="#bfdbfe" font-size="14">Detects an approaching user</text>
+            <path d="M405 440H310L248 414" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="42" y="397" fill="#fff" font-size="18" font-weight="bold">Waste compartment</text>
+            <text x="42" y="421" fill="#bfdbfe" font-size="14">Bin body holds a removable liner</text>
+            <path d="M610 247V160H858" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="872" y="148" fill="#fff" font-size="18" font-weight="bold">Hinged automatic lid</text>
+            <text x="872" y="172" fill="#bfdbfe" font-size="14">Motor opens, then timed-close</text>
+            <path d="M935 395H1060V520" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="874" y="548" fill="#fff" font-size="18" font-weight="bold">Controller + power</text>
+            <text x="874" y="572" fill="#bfdbfe" font-size="14">Sensor drives motor; delay closes lid</text>
+            <path d="M765 272q80-52 122 0" fill="none" stroke="#c084fc" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#dustbinArrow)" />
+            <text x="600" y="642" fill="#7dd3fc" font-size="14" text-anchor="middle">Low-voltage motor linkage · guarded hinge · removable waste liner</text>
+        </svg>
+    }
+    else if (Model.BlueprintType == "automatic_irrigation")
+    {
+        <svg class="component-blueprint physical-blueprint"
+             viewBox="0 0 1200 700"
+             xmlns="http://www.w3.org/2000/svg"
+             role="img"
+             aria-label="Physical concept drawing for @title">
+            <defs>
+                <pattern id="irrigationGrid" width="25" height="25" patternUnits="userSpaceOnUse">
+                    <path d="M25 0H0V25" fill="none" stroke="#164e72" stroke-width=".7" />
+                </pattern>
+                <marker id="waterArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                    <path d="M0 0V6L9 3Z" fill="#38bdf8" />
+                </marker>
+            </defs>
+            <rect width="1200" height="700" rx="15" fill="#071426" />
+            <rect width="1200" height="700" rx="15" fill="url(#irrigationGrid)" />
+            <text x="600" y="42" fill="#fff" font-size="24" font-weight="bold" text-anchor="middle">AUTOMATIC SOIL-MOISTURE IRRIGATION</text>
+            <text x="600" y="70" fill="#7dd3fc" font-size="14" text-anchor="middle">DRY-SOIL SIGNAL · PUMP CONTROL · WATER DELIVERED TO CROP ROOTS</text>
+
+            <path d="M44 546H1155" stroke="#65a30d" stroke-width="5" />
+            <path d="M44 559H1155" stroke="#854d0e" stroke-width="2" />
+            <rect x="100" y="174" width="176" height="210" rx="12" fill="#102b49" stroke="#38bdf8" stroke-width="4" />
+            <path d="M100 222h176M100 240h176" stroke="#38bdf8" stroke-width="2" opacity=".7" />
+            <text x="188" y="205" fill="#fff" font-size="17" font-weight="bold" text-anchor="middle">WATER TANK</text>
+            <path d="M114 290q38-20 76 0t76 0v75H114z" fill="#1d4ed8" opacity=".75" />
+            <circle cx="357" cy="422" r="52" fill="#102b49" stroke="#8b5cf6" stroke-width="4" />
+            <circle cx="357" cy="422" r="19" fill="#1e3a8a" stroke="#7dd3fc" stroke-width="3" />
+            <path d="M357 370v-26M409 422h25" stroke="#38bdf8" stroke-width="7" />
+
+            <rect x="470" y="168" width="214" height="112" rx="12" fill="#172554" stroke="#8b5cf6" stroke-width="3" />
+            <rect x="490" y="188" width="94" height="46" rx="6" fill="#071426" stroke="#38bdf8" stroke-width="2" />
+            <text x="537" y="217" fill="#7dd3fc" font-size="13" text-anchor="middle">SOIL: DRY</text>
+            <circle cx="624" cy="210" r="9" fill="#a78bfa" />
+            <text x="577" y="260" fill="#fff" font-size="15" font-weight="bold" text-anchor="middle">IRRIGATION CONTROL</text>
+
+            <g style="display:@solarIrrigationVisibility">
+                <path d="M790 178l96-22 20 57-98 22z" fill="#1e3a8a" stroke="#38bdf8" stroke-width="3" />
+                <path d="M818 171l18 57M846 164l18 57M792 197l104-24" stroke="#7dd3fc" stroke-width="1.5" />
+                <rect x="930" y="168" width="94" height="64" rx="7" fill="#172554" stroke="#8b5cf6" stroke-width="3" />
+                <text x="977" y="196" fill="#fff" font-size="11" text-anchor="middle">CHARGE</text>
+                <text x="977" y="213" fill="#bfdbfe" font-size="10" text-anchor="middle">CONTROLLER</text>
+                <rect x="1050" y="177" width="86" height="55" rx="6" fill="#102b49" stroke="#38bdf8" stroke-width="3" />
+                <text x="1093" y="210" fill="#fff" font-size="12" text-anchor="middle">BATTERY</text>
+                <path d="M900 194H930M1024 200H1050M1093 232V306H841V435" fill="none" stroke="#c084fc" stroke-width="3" stroke-dasharray="7 5" />
+                <text x="840" y="267" fill="#fff" font-size="13" text-anchor="middle">SOLAR PANEL</text>
+                <text x="1090" y="290" fill="#bfdbfe" font-size="12" text-anchor="middle">Protected pump power</text>
+            </g>
+
+            <path d="M276 344H332V422M409 422H1095V501" fill="none" stroke="#38bdf8" stroke-width="12" stroke-linejoin="round" />
+            <path d="M425 422H1047" fill="none" stroke="#7dd3fc" stroke-width="3" marker-end="url(#waterArrow)" />
+            <path d="M496 280L400 372M590 280L540 402" fill="none" stroke="#c084fc" stroke-width="3" stroke-dasharray="8 6" />
+            <path d="M770 501v44M870 501v44M970 501v44M1070 501v44" stroke="#38bdf8" stroke-width="5" />
+            <path d="M770 503q-10 14 0 20q10-6 0-20M870 503q-10 14 0 20q10-6 0-20M970 503q-10 14 0 20q10-6 0-20M1070 503q-10 14 0 20q10-6 0-20" fill="#7dd3fc" />
+            <g stroke="#4ade80" stroke-width="7" fill="none">
+                <path d="M740 545v-84m0 45l-28-24m28 42l28-28" />
+                <path d="M840 545v-102m0 52l-30-27m30 47l30-30" />
+                <path d="M940 545v-80m0 40l-27-23m27 43l28-28" />
+                <path d="M1040 545v-104m0 53l-30-28m30 48l30-30" />
+            </g>
+            <path d="M841 452v128" stroke="#fbbf24" stroke-width="8" />
+            <rect x="826" y="435" width="30" height="28" rx="5" fill="#f59e0b" stroke="#fff" stroke-width="2" />
+            <path d="M841 435V324L640 272" fill="none" stroke="#c084fc" stroke-width="3" stroke-dasharray="8 6" />
+
+            <path d="M188 174V128H52" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="50" y="103" fill="#fff" font-size="18" font-weight="bold">Water storage tank</text>
+            <text x="50" y="126" fill="#bfdbfe" font-size="14">Supplies the pump intake</text>
+            <path d="M357 474V508H242" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="95" y="528" fill="#fff" font-size="18" font-weight="bold">Water pump</text>
+            <path d="M580 168V128H740" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="748" y="111" fill="#fff" font-size="18" font-weight="bold">Controller + pump relay</text>
+            <text x="748" y="135" fill="#bfdbfe" font-size="14">Starts pump when soil is dry</text>
+            <path d="M841 460L884 381H1008" fill="none" stroke="#7dd3fc" stroke-width="2" />
+            <text x="1015" y="365" fill="#fff" font-size="18" font-weight="bold">Soil moisture probe</text>
+            <text x="1015" y="389" fill="#bfdbfe" font-size="14">Reads moisture at root depth</text>
+            <text x="920" y="610" fill="#7dd3fc" font-size="14" text-anchor="middle">Main pipe feeds crop drip lines · sensor signal returns to controller</text>
+        </svg>
+    }
+</div>

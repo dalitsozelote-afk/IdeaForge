@@ -14,6 +14,24 @@
         ("supplier", "Supplier Prices")
     };
     var currentIndex = Array.FindIndex(workflowSections, step => step.Item1 == Model.Section);
+    var designComponents = project?.Design.Components ?? new List<DesignComponent>();
+    var designConnections = project?.Design.Connections ?? new List<DesignConnection>();
+    if (designConnections.Count == 0 && designComponents.Count > 1)
+    {
+        for (var i = 0; i < designComponents.Count - 1; i++)
+        {
+            designConnections.Add(new DesignConnection
+            {
+                FromIndex = i,
+                ToIndex = i + 1,
+                Label = "performs task"
+            });
+        }
+    }
+    var designRows = Math.Max(1, (designComponents.Count + 2) / 3);
+    var designBlueprintHeight = 120 + designRows * 155 + 45;
+    var hasPhysicalBlueprint = project?.Design.BlueprintType is
+        "ai_layout" or "medicine_dispenser" or "solar_streetlight" or "smart_dustbin" or "automatic_irrigation";
 }
 
 <div class="ideaforge-home">
@@ -24,7 +42,7 @@
             <a href="#features">Features</a>
             <a href="#about">About</a>
         </div>
-        <a asp-page="/Index" asp-route-section="my-projects" class="nav-button">My Projects</a>
+        <a asp-page="/Index" asp-route-section="my-projects" class="nav-button" data-async-navigation>My Projects</a>
     </nav>
 
     <section class="hero">
@@ -54,90 +72,117 @@
             <p>Every great invention starts with an idea. Tell us yours.</p>
         </div>
 
-        <form method="post" asp-page-handler="SubmitIdea" class="idea-box">
+        <form method="post" asp-page-handler="SubmitIdea" class="idea-box" data-async-form="analyze">
             <textarea asp-for="Idea" placeholder="Describe your invention idea here..." required></textarea>
             <div class="idea-box-footer">
                 <span>✦ Be creative. There are no limits to imagination.</span>
-                <button type="submit">Build My Invention Plan →</button>
+                <button type="submit">
+                    <span>Analyse My Idea</span>
+                    <span>→</span>
+                </button>
             </div>
         </form>
 
-        @if (!string.IsNullOrWhiteSpace(Model.Message))
-        {
-            <p class="workflow-message" role="status">@Model.Message</p>
-        }
+        <div id="workflow-feedback" class="workflow-feedback" role="status" aria-live="polite" hidden>
+            <span class="loading-spinner" aria-hidden="true" hidden></span>
+            <span data-feedback-message></span>
+        </div>
 
-        @if (Model.Section == "my-projects")
-        {
-            <section class="workflow-panel projects-panel" aria-labelledby="projects-title">
-                <div class="workflow-heading">
-                    <span class="section-tag">YOUR WORKSPACE</span>
-                    <h2 id="projects-title">My Projects</h2>
-                    <p>Your saved invention plans are stored on this IdeaForge server.</p>
-                </div>
-                @if (Model.SavedProjects.Count == 0)
-                {
-                    <div class="workflow-card">
-                        <p>No saved projects yet. Generate an invention plan, then choose Save Project.</p>
-                        <a class="workflow-button" href="#create">Start an invention</a>
-                    </div>
-                }
-                else
-                {
-                    <div class="saved-project-grid">
-                        @foreach (var savedProject in Model.SavedProjects)
-                        {
-                            <article class="saved-project-card">
-                                <span class="section-tag">@savedProject.Category.ToUpperInvariant()</span>
-                                <h3>@savedProject.Name</h3>
-                                <p>@savedProject.Idea</p>
-                                <small>Saved @savedProject.SavedAt.LocalDateTime.ToString("g")</small>
-                                <a class="workflow-button"
-                                   asp-page="/Index"
-                                   asp-route-projectId="@savedProject.Id"
-                                   asp-route-section="analysis">Open Project →</a>
-                            </article>
-                        }
-                    </div>
-                }
-            </section>
-        }
-        else if (project is not null)
-        {
-            <section class="workflow-panel" aria-label="Invention development workflow">
-                <div class="workflow-topbar">
-                    <div>
-                        <span class="section-tag">@project.Category.ToUpperInvariant() INVENTION</span>
-                        <h2>@project.Name</h2>
-                        <p class="workflow-idea">“@project.Idea”</p>
-                    </div>
-                    <form method="post" asp-page-handler="SaveProject" class="save-project-form">
-                        <input type="hidden" asp-for="ProjectName" />
-                        <button type="submit" class="workflow-button">Save Project</button>
-                    </form>
-                </div>
+        <div id="workflow-container">
+            @if (!string.IsNullOrWhiteSpace(Model.Message))
+            {
+                <p class="workflow-message @(Model.MessageIsError ? "is-error" : "is-success")"
+                   role="@(Model.MessageIsError ? "alert" : "status")">@Model.Message</p>
+            }
 
-                <nav class="workflow-nav" aria-label="Invention plan sections">
-                    @for (var i = 0; i < workflowSections.Length; i++)
+            @if (Model.Section == "my-projects")
+            {
+                <section class="workflow-panel projects-panel" aria-labelledby="projects-title">
+                    <div class="workflow-heading">
+                        <span class="section-tag">YOUR WORKSPACE</span>
+                        <h2 id="projects-title">My Projects</h2>
+                        <p>Your saved invention plans are stored on this IdeaForge server.</p>
+                        <a class="workflow-button secondary" href="/?section=analysis" data-history-back>← Return to previous section</a>
+                    </div>
+                    @if (Model.SavedProjects.Count == 0)
                     {
-                        var step = workflowSections[i];
-                        <a asp-page="/Index"
-                           asp-route-section="@step.Item1"
-                           class="@(Model.Section == step.Item1 ? "active" : "")"
-                           aria-current="@(Model.Section == step.Item1 ? "step" : null)">
-                            <span>@(i + 1)</span>@step.Item2
-                        </a>
+                        <div class="workflow-card">
+                            <p>No saved projects yet. Generate an invention plan, then choose Save Project.</p>
+                            <a class="workflow-button" href="#create">Start an invention</a>
+                        </div>
                     }
-                </nav>
-
-                <div class="workflow-content">
-                    @switch (Model.Section)
+                    else
                     {
+                        <div class="saved-project-grid">
+                            @foreach (var savedProject in Model.SavedProjects)
+                            {
+                                <article class="saved-project-card">
+                                    <span class="section-tag">@savedProject.Category.ToUpperInvariant()</span>
+                                    <h3>@savedProject.Name</h3>
+                                    <p>@savedProject.Idea</p>
+                                    <small>Saved @savedProject.SavedAt.LocalDateTime.ToString("g")</small>
+                                    <a class="workflow-button"
+                                       asp-page="/Index"
+                                       asp-route-projectId="@savedProject.Id"
+                                       asp-route-section="analysis"
+                                       data-async-navigation>Open Project →</a>
+                                </article>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+            else if (project is not null)
+            {
+                <section class="workflow-panel" aria-label="Invention development workflow">
+                    <div class="workflow-topbar">
+                        <div>
+                            <span class="section-tag">@project.Category.ToUpperInvariant() INVENTION</span>
+                            <h2>@project.Name</h2>
+                            <p class="workflow-idea">“@project.Idea”</p>
+                        </div>
+                        <div class="workflow-topbar-actions">
+                            <a class="workflow-button secondary"
+                               asp-page="/Index"
+                               asp-route-section="my-projects"
+                               data-async-navigation>← My Projects</a>
+                            <form method="post" asp-page-handler="SaveProject" class="save-project-form" data-async-form="save">
+                                <input type="hidden" asp-for="ProjectName" />
+                                <input type="hidden" name="SaveReturnSection" value="@Model.Section" />
+                                <button type="submit" class="workflow-button">Save Project</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <nav class="workflow-nav" aria-label="Invention plan sections">
+                        @for (var i = 0; i < workflowSections.Length; i++)
+                        {
+                            var step = workflowSections[i];
+                            <a asp-page="/Index"
+                               asp-route-section="@step.Item1"
+                               class="@(Model.Section == step.Item1 ? "active" : "")"
+                               aria-current="@(Model.Section == step.Item1 ? "step" : null)"
+                               data-async-navigation>
+                                <span>@(i + 1)</span>@step.Item2
+                            </a>
+                        }
+                    </nav>
+
+                    <div class="workflow-content">
+                        @switch (Model.Section)
+                        {
                         case "analysis":
                             <section class="workflow-step" aria-labelledby="analysis-title">
                                 <span class="section-tag">STEP 1 · UNDERSTAND THE IDEA</span>
                                 <h2 id="analysis-title">Invention Analysis</h2>
                                 <p class="rule-based-label">@project.Analysis.Status</p>
+                                @if (project.Analysis.NeedsClarification)
+                                {
+                                    <div class="workflow-card clarification-card" role="note">
+                                        <h3>More detail needed</h3>
+                                        <p>@project.Analysis.ClarificationQuestion</p>
+                                    </div>
+                                }
                                 <div class="workflow-card">
                                     <h3>Problem Identified</h3>
                                     <p>@project.Analysis.Problem</p>
@@ -168,151 +213,97 @@
                                 <h2 id="design-title">@project.Design.DesignTitle</h2>
                                 <p>@project.Design.DesignSummary</p>
                                 <div class="design-diagram">
-                                    <h3>@project.Design.DesignTitle</h3>
+                                    <h3>@(project.AiMode == "openai" ? "AI-generated conceptual engineering layout" : "Conceptual engineering blueprint")</h3>
                                     <p class="blueprint-category">INVENTION TYPE: @project.Design.DesignType.ToUpperInvariant()</p>
-                                    @if (project.Design.DesignType.Equals("water", StringComparison.OrdinalIgnoreCase))
+                                    @if (hasPhysicalBlueprint)
                                     {
-                                        <div class="blueprint-scroll">
-                                            <svg class="water-blueprint"
-                                                 viewBox="0 0 1200 700"
-                                                 xmlns="http://www.w3.org/2000/svg"
-                                                 role="img"
-                                                 aria-label="Water irrigation system blueprint with rainwater collection, tank, pump, solar panel, crops, pipes, control unit, and moisture sensor">
-                                                <defs>
-                                                    <pattern id="irrigationGrid" width="28" height="28" patternUnits="userSpaceOnUse">
-                                                        <path d="M28 0H0V28" fill="none" stroke="#164e72" stroke-width=".7" />
-                                                    </pattern>
-                                                    <marker id="waterArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
-                                                        <path d="M0 0V6L9 3Z" fill="#38bdf8" />
-                                                    </marker>
-                                                    <marker id="signalArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
-                                                        <path d="M0 0V6L9 3Z" fill="#c4b5fd" />
-                                                    </marker>
-                                                    <linearGradient id="tankWater" x1="0" x2="0" y1="0" y2="1">
-                                                        <stop offset="0" stop-color="#38bdf8" stop-opacity=".75" />
-                                                        <stop offset="1" stop-color="#0369a1" stop-opacity=".95" />
-                                                    </linearGradient>
-                                                </defs>
-                                                <rect width="1200" height="700" rx="16" fill="#071426" />
-                                                <rect width="1200" height="700" rx="16" fill="url(#irrigationGrid)" />
-                                                <g fill="#f8fafc" text-anchor="middle">
-                                                    <text x="600" y="42" font-size="25" font-weight="700">WATER IRRIGATION SYSTEM</text>
-                                                    <text x="600" y="70" fill="#7dd3fc" font-size="14" letter-spacing="2">CONCEPTUAL ENGINEERING BLUEPRINT</text>
-                                                </g>
-                                                <g fill="none" stroke="#38bdf8" stroke-linecap="round" stroke-linejoin="round">
-                                                    <path d="M208 246H245V320H276" stroke-width="8" marker-end="url(#waterArrow)" />
-                                                    <path d="M425 366H485" stroke-width="8" marker-end="url(#waterArrow)" />
-                                                    <path d="M625 367H760V430H1110" stroke-width="8" marker-end="url(#waterArrow)" />
-                                                    <path d="M810 430V466M920 430V466M1030 430V466" stroke-width="5" marker-end="url(#waterArrow)" />
-                                                </g>
-                                                <g fill="none" stroke="#fbbf24" stroke-width="3" stroke-dasharray="9 8" stroke-linecap="round">
-                                                    <path d="M602 212V276H560V318" />
-                                                    <path d="M540 510V466H558V414" />
-                                                </g>
-                                                <g fill="none" stroke="#c4b5fd" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round">
-                                                    <path d="M922 483V560H690" marker-end="url(#signalArrow)" />
-                                                </g>
-                                                <g>
-                                                    <path d="M68 204Q90 168 124 185Q149 147 183 177Q211 174 221 202Q225 227 200 232H87Q58 228 68 204Z" fill="#17365a" stroke="#7dd3fc" stroke-width="3" />
-                                                    <path d="M102 240L94 258M143 240L135 258M184 240L176 258" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" />
-                                                    <path d="M55 278L145 222L235 278V300H55Z" fill="#102b49" stroke="#7dd3fc" stroke-width="3" />
-                                                    <path d="M54 301H238" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" />
-                                                    <path d="M222 301V320H276" fill="none" stroke="#38bdf8" stroke-width="7" marker-end="url(#waterArrow)" />
-                                                    <rect x="68" y="313" width="158" height="42" rx="10" fill="#102b49" stroke="#38bdf8" stroke-width="2" />
-                                                    <text x="147" y="340" fill="#e0f2fe" text-anchor="middle" font-size="16" font-weight="700">Collection System</text>
-                                                </g>
-                                                <g>
-                                                    <ellipse cx="350" cy="266" rx="76" ry="18" fill="#12395b" stroke="#7dd3fc" stroke-width="3" />
-                                                    <path d="M274 266V410Q350 439 426 410V266" fill="#102b49" stroke="#7dd3fc" stroke-width="3" />
-                                                    <path d="M279 346V407Q350 431 421 407V346Z" fill="url(#tankWater)" />
-                                                    <ellipse cx="350" cy="346" rx="71" ry="13" fill="#38bdf8" fill-opacity=".72" stroke="#7dd3fc" stroke-width="2" />
-                                                    <path d="M286 287H414M286 301H414" stroke="#1e5276" stroke-width="2" />
-                                                    <rect x="293" y="444" width="114" height="38" rx="10" fill="#102b49" stroke="#38bdf8" stroke-width="2" />
-                                                    <text x="350" y="469" fill="#e0f2fe" text-anchor="middle" font-size="16" font-weight="700">Storage Tank</text>
-                                                </g>
-                                                <g>
-                                                    <rect x="490" y="318" width="140" height="96" rx="18" fill="#102b49" stroke="#38bdf8" stroke-width="3" />
-                                                    <circle cx="550" cy="366" r="29" fill="#0b1c34" stroke="#7dd3fc" stroke-width="3" />
-                                                    <path d="M550 346L561 366L550 386L539 366Z" fill="#38bdf8" />
-                                                    <path d="M583 337V354M583 378V395" stroke="#f8fafc" stroke-width="4" stroke-linecap="round" />
-                                                    <rect x="500" y="425" width="120" height="38" rx="10" fill="#102b49" stroke="#38bdf8" stroke-width="2" />
-                                                    <text x="560" y="450" fill="#e0f2fe" text-anchor="middle" font-size="16" font-weight="700">Water Pump</text>
-                                                </g>
-                                                <g>
-                                                    <path d="M498 145L698 145L716 220L516 220Z" fill="#102b49" stroke="#fbbf24" stroke-width="3" />
-                                                    <path d="M549 146L566 220M599 146L616 220M649 146L666 220M510 182H707" stroke="#fbbf24" stroke-width="2" />
-                                                    <circle cx="710" cy="137" r="18" fill="#fbbf24" />
-                                                    <path d="M710 108V98M739 137H750M690 117L682 109M730 117L738 109" stroke="#fbbf24" stroke-width="3" stroke-linecap="round" />
-                                                    <rect x="526" y="232" width="166" height="36" rx="10" fill="#102b49" stroke="#fbbf24" stroke-width="2" />
-                                                    <text x="609" y="256" fill="#fef3c7" text-anchor="middle" font-size="15" font-weight="700">Solar Panel (Optional)</text>
-                                                </g>
-                                                <g>
-                                                    <rect x="473" y="510" width="188" height="82" rx="14" fill="#172447" stroke="#c4b5fd" stroke-width="3" />
-                                                    <circle cx="500" cy="539" r="7" fill="#34d399" />
-                                                    <circle cx="522" cy="539" r="7" fill="#fbbf24" />
-                                                    <path d="M493 558H641M493 570H614" stroke="#7c83ad" stroke-width="3" stroke-linecap="round" />
-                                                    <text x="567" y="617" fill="#e9ddff" text-anchor="middle" font-size="16" font-weight="700">Control Unit</text>
-                                                </g>
-                                                <g>
-                                                    <path d="M760 491H1120" stroke="#8b5e3c" stroke-width="8" stroke-linecap="round" />
-                                                    <path d="M790 487C790 456 776 447 768 432M790 467C808 451 818 449 826 434M882 487C882 455 868 446 860 430M882 468C900 451 910 449 918 434M992 487C992 455 978 446 970 430M992 468C1010 451 1020 449 1028 434M1072 487C1072 455 1058 446 1050 430M1072 468C1090 451 1100 449 1108 434" fill="none" stroke="#4ade80" stroke-width="7" stroke-linecap="round" />
-                                                    <path d="M786 447Q790 438 794 447M856 447Q860 438 864 447M966 447Q970 438 974 447M1046 447Q1050 438 1054 447" fill="none" stroke="#86efac" stroke-width="3" />
-                                                    <path d="M810 430V466M920 430V466M1030 430V466" stroke="#38bdf8" stroke-width="5" />
-                                                    <path d="M804 476Q810 486 816 476M914 476Q920 486 926 476M1024 476Q1030 486 1036 476" fill="none" stroke="#38bdf8" stroke-width="3" />
-                                                    <text x="945" y="526" fill="#bbf7d0" text-anchor="middle" font-size="16" font-weight="700">Crops + Drip Irrigation</text>
-                                                </g>
-                                                <g>
-                                                    <path d="M922 430V485" stroke="#c4b5fd" stroke-width="5" stroke-linecap="round" />
-                                                    <rect x="914" y="470" width="16" height="24" rx="5" fill="#c4b5fd" />
-                                                    <rect x="852" y="548" width="140" height="38" rx="10" fill="#172447" stroke="#c4b5fd" stroke-width="2" />
-                                                    <text x="922" y="573" fill="#e9ddff" text-anchor="middle" font-size="15" font-weight="700">Moisture Sensor</text>
-                                                </g>
-                                                <g fill="#9fb4d0" font-size="13">
-                                                    <text x="42" y="654">BLUE: WATER FLOW</text>
-                                                    <path d="M176 649H226" stroke="#38bdf8" stroke-width="5" marker-end="url(#waterArrow)" />
-                                                    <text x="257" y="654">YELLOW: SOLAR / POWER</text>
-                                                    <path d="M435 649H485" stroke="#fbbf24" stroke-width="3" stroke-dasharray="8 6" />
-                                                    <text x="516" y="654">VIOLET: SENSOR SIGNAL</text>
-                                                    <path d="M690 649H740" stroke="#c4b5fd" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#signalArrow)" />
-                                                    <text x="885" y="654" fill="#7dd3fc">CONCEPTUAL DESIGN - NOT TESTED</text>
-                                                </g>
-                                            </svg>
-                                        </div>
+                                        <partial name="_EngineeringBlueprint" model="project.Design" />
                                     }
                                     else
                                     {
-                                        <div class="blueprint-scroll">
-                                            <svg class="component-blueprint" viewBox="0 0 1000 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Conceptual component blueprint">
-                                                <defs>
-                                                    <pattern id="blueprintGrid" width="25" height="25" patternUnits="userSpaceOnUse">
-                                                        <path d="M25 0H0V25" fill="none" stroke="#164e72" stroke-width=".7" />
-                                                    </pattern>
-                                                    <marker id="componentArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
-                                                        <path d="M0 0V6L9 3Z" fill="#38bdf8" />
-                                                    </marker>
-                                                </defs>
-                                                <rect width="1000" height="620" rx="15" fill="#071426" />
-                                                <rect width="1000" height="620" rx="15" fill="url(#blueprintGrid)" />
-                                                <text x="500" y="45" fill="#fff" font-size="25" font-weight="bold" text-anchor="middle">@project.Design.DesignType.ToUpperInvariant() SYSTEM BLUEPRINT</text>
-                                                <text x="500" y="75" fill="#7dd3fc" font-size="14" text-anchor="middle">PROPOSED COMPONENT LAYOUT</text>
-                                                @for (var i = 0; i < project.Design.Components.Count; i++)
+                                    <div class="blueprint-scroll">
+                                        <svg class="component-blueprint"
+                                             viewBox="0 0 1000 @designBlueprintHeight"
+                                             xmlns="http://www.w3.org/2000/svg"
+                                             role="img"
+                                             aria-label="Invention blueprint for @project.Design.DesignTitle">
+                                            <defs>
+                                                <pattern id="blueprintGrid" width="25" height="25" patternUnits="userSpaceOnUse">
+                                                    <path d="M25 0H0V25" fill="none" stroke="#164e72" stroke-width=".7" />
+                                                </pattern>
+                                                <marker id="componentArrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                                                    <path d="M0 0V6L9 3Z" fill="#38bdf8" />
+                                                </marker>
+                                            </defs>
+                                            <rect width="1000" height="@designBlueprintHeight" rx="15" fill="#071426" />
+                                            <rect width="1000" height="@designBlueprintHeight" rx="15" fill="url(#blueprintGrid)" />
+                                            <text x="500" y="43" fill="#fff" font-size="24" font-weight="bold" text-anchor="middle">INVENTION-SPECIFIC BLUEPRINT</text>
+                                            <text x="500" y="72" fill="#7dd3fc" font-size="14" text-anchor="middle">ARROWS SHOW COMPONENT SIGNALS, POWER, OR MATERIAL FLOW</text>
+                                            @foreach (var connection in designConnections)
+                                            {
+                                                if (connection.FromIndex >= 0
+                                                    && connection.FromIndex < designComponents.Count
+                                                    && connection.ToIndex >= 0
+                                                    && connection.ToIndex < designComponents.Count
+                                                    && connection.FromIndex != connection.ToIndex)
                                                 {
-                                                    var component = project.Design.Components[i];
-                                                    var x = 100 + (i % 2) * 430;
-                                                    var y = 125 + (i / 2) * 145;
+                                                    var sourceColumn = connection.FromIndex % 3;
+                                                    var sourceRow = connection.FromIndex / 3;
+                                                    var targetColumn = connection.ToIndex % 3;
+                                                    var targetRow = connection.ToIndex / 3;
+                                                    var sourceCenterX = 35 + sourceColumn * 320 + 140;
+                                                    var sourceCenterY = 110 + sourceRow * 155 + 45;
+                                                    var targetCenterX = 35 + targetColumn * 320 + 140;
+                                                    var targetCenterY = 110 + targetRow * 155 + 45;
+                                                    var dx = (double)(targetCenterX - sourceCenterX);
+                                                    var dy = (double)(targetCenterY - sourceCenterY);
+                                                    var xScale = Math.Abs(dx) < 0.001 ? double.PositiveInfinity : 140 / Math.Abs(dx);
+                                                    var yScale = Math.Abs(dy) < 0.001 ? double.PositiveInfinity : 45 / Math.Abs(dy);
+                                                    var scale = Math.Min(xScale, yScale);
+                                                    var startX = sourceCenterX + dx * scale;
+                                                    var startY = sourceCenterY + dy * scale;
+                                                    var endX = targetCenterX - dx * scale;
+                                                    var endY = targetCenterY - dy * scale;
                                                     <g>
-                                                        <rect x="@x" y="@y" width="350" height="95" rx="12" fill="#102b49" stroke="#38bdf8" stroke-width="2.5" />
-                                                        <text x="@(x + 20)" y="@(y + 35)" fill="#fff" font-size="17" font-weight="bold">@component.Name</text>
-                                                        <text x="@(x + 20)" y="@(y + 68)" fill="#bae6fd" font-size="13">@component.Purpose</text>
-                                                        @if (i < project.Design.Components.Count - 1)
-                                                        {
-                                                            <path d="M @(x + 175) @(y + 98) V @(y + 120)" fill="none" stroke="#38bdf8" stroke-width="3" marker-end="url(#componentArrow)" />
-                                                        }
+                                                        <title>@designComponents[connection.FromIndex].Name @connection.Label @designComponents[connection.ToIndex].Name</title>
+                                                        <path d="M @startX @startY L @endX @endY" fill="none" stroke="#38bdf8" stroke-width="3" marker-end="url(#componentArrow)" />
                                                     </g>
                                                 }
-                                                <text x="500" y="590" fill="#7dd3fc" font-size="13" text-anchor="middle">CONCEPTUAL ENGINEERING PROPOSAL - NOT TESTED</text>
-                                            </svg>
-                                        </div>
+                                            }
+                                            @for (var i = 0; i < designComponents.Count; i++)
+                                            {
+                                                var component = designComponents[i];
+                                                var x = 35 + (i % 3) * 320;
+                                                var y = 110 + (i / 3) * 155;
+                                                <g>
+                                                    <title>@component.Purpose</title>
+                                                    <rect x="@x" y="@y" width="280" height="90" rx="12" fill="#102b49" stroke="#38bdf8" stroke-width="2.5" />
+                                                    <text x="@(x + 140)" y="@(y + 51)" fill="#fff" font-size="17" font-weight="bold" text-anchor="middle">@component.Name</text>
+                                                </g>
+                                            }
+                                            <text x="500" y="@(designBlueprintHeight - 20)" fill="#7dd3fc" font-size="13" text-anchor="middle">RULE-BASED CONCEPTUAL DESIGN - NOT TESTED</text>
+                                        </svg>
+                                    </div>
+                                    }
+                                    @if (designConnections.Count > 0)
+                                    {
+                                        <ul class="blueprint-connections" aria-label="Component connections">
+                                            @foreach (var connection in designConnections)
+                                            {
+                                                if (connection.FromIndex >= 0
+                                                    && connection.FromIndex < designComponents.Count
+                                                    && connection.ToIndex >= 0
+                                                    && connection.ToIndex < designComponents.Count
+                                                    && connection.FromIndex != connection.ToIndex)
+                                                {
+                                                    <li>
+                                                        <span>@designComponents[connection.FromIndex].Name</span>
+                                                        <strong>@connection.Label</strong>
+                                                        <span>→ @designComponents[connection.ToIndex].Name</span>
+                                                    </li>
+                                                }
+                                            }
+                                        </ul>
                                     }
                                     <p>@project.Design.Note</p>
                                 </div>
@@ -325,6 +316,33 @@
                                             <p>@component.Purpose</p>
                                         </article>
                                     }
+                                    @if (project.Design.PowerSources.Count + project.Design.Sensors.Count + project.Design.Controllers.Count > 0)
+                                    {
+                                        <div class="workflow-card">
+                                            @if (project.Design.PowerSources.Count > 0)
+                                            {
+                                                <p><strong>Power:</strong> @string.Join(", ", project.Design.PowerSources)</p>
+                                            }
+                                            @if (project.Design.Sensors.Count > 0)
+                                            {
+                                                <p><strong>Sensors:</strong> @string.Join(", ", project.Design.Sensors)</p>
+                                            }
+                                            @if (project.Design.Controllers.Count > 0)
+                                            {
+                                                <p><strong>Controllers:</strong> @string.Join(", ", project.Design.Controllers)</p>
+                                            }
+                                        </div>
+                                    }
+                                    @if (project.Design.OperatingSequence.Count > 0)
+                                    {
+                                        <h3>Operating Sequence</h3>
+                                        <ol class="construction-steps">
+                                            @foreach (var operation in project.Design.OperatingSequence)
+                                            {
+                                                <li><span>@operation</span></li>
+                                            }
+                                        </ol>
+                                    }
                                 </div>
                             </section>
                             break;
@@ -335,14 +353,45 @@
                                 <h2 id="materials-title">@project.Materials.MaterialsTitle</h2>
                                 <p class="rule-based-label">@project.Materials.Status</p>
                                 <div class="workflow-card">
+                                    @if (project.Materials.BillOfMaterials.Count > 0)
+                                    {
+                                        <div class="cost-list">
+                                            @foreach (var item in project.Materials.BillOfMaterials)
+                                            {
+                                                <div class="bom-item">
+                                                    <span>
+                                                        <strong>@item.Name</strong><br />
+                                                        @item.Specification · @item.Quantity.ToString("0.##") @item.Unit<br />
+                                                        <small>@item.Reason</small>
+                                                    </span>
+                                                    <strong>@(item.UnitPrice.HasValue ? $"{item.Currency} {item.UnitPrice.Value:N2} / {item.Unit}" : "Price unavailable")</strong>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
                                     <ul class="workflow-list">
                                         @foreach (var material in project.Materials.Materials)
                                         {
                                             <li>@material</li>
                                         }
                                     </ul>
+                                    }
                                     <p>@project.Materials.Note</p>
                                 </div>
+                                @if (project.Construction.SafetyConsiderations.Count > 0)
+                                {
+                                    <div class="workflow-card">
+                                        <h3>Safety Considerations</h3>
+                                        <ul>
+                                            @foreach (var safetyItem in project.Construction.SafetyConsiderations)
+                                            {
+                                                <li>@safetyItem</li>
+                                            }
+                                        </ul>
+                                    </div>
+                                }
                             </section>
                             break;
 
@@ -365,13 +414,13 @@
                             <section class="workflow-step" aria-labelledby="cost-title">
                                 <span class="section-tag">STEP 5 · PLAN YOUR BUDGET</span>
                                 <h2 id="cost-title">@project.Costs.CostTitle</h2>
-                                <p class="estimate-label">Illustrative rule-based estimate · Not a supplier quote</p>
+                                <p class="estimate-label">Supplier-verified material prices only · No prices are invented</p>
                                 <div class="cost-list">
-                                    @foreach (var item in project.Costs.Items)
-                                    {
-                                        <div><span>@item.Item</span><strong>@project.Costs.Currency @item.EstimatedCost.ToString("N0")</strong></div>
-                                    }
-                                    <div class="cost-total"><span>Estimated total</span><strong>@project.Costs.Currency @project.Costs.TotalEstimatedCost.ToString("N0")</strong></div>
+                                    <div><span>Priced materials subtotal (@project.Costs.PricedItemCount items)</span><strong>@project.Costs.Currency @project.Costs.PricedMaterialSubtotal.ToString("N2")</strong></div>
+                                    <div><span>Materials with unavailable prices</span><strong>@project.Costs.UnpricedItemCount</strong></div>
+                                    <div><span>Labour</span><strong>@(project.Costs.LabourCost.HasValue ? $"{project.Costs.Currency} {project.Costs.LabourCost.Value:N2}" : "Price unavailable")</strong></div>
+                                    <div><span>Transport</span><strong>@(project.Costs.TransportCost.HasValue ? $"{project.Costs.Currency} {project.Costs.TransportCost.Value:N2}" : "Price unavailable")</strong></div>
+                                    <div class="cost-total"><span>Overall project budget</span><strong>@(project.Costs.ProjectTotal.HasValue ? $"{project.Costs.Currency} {project.Costs.ProjectTotal.Value:N2}" : "Incomplete — prices required")</strong></div>
                                 </div>
                                 <p class="workflow-note">@project.Costs.Note</p>
                             </section>
@@ -381,7 +430,40 @@
                             <section class="workflow-step" aria-labelledby="supplier-title">
                                 <span class="section-tag">LIVE SUPPLIER INFORMATION</span>
                                 <h2 id="supplier-title">Online Supplier Prices</h2>
-                                <p>Product prices retrieved from Aroha Irrigation.</p>
+                                <p>@project.SupplierMessage</p>
+                                @if (project.Materials.BillOfMaterials.Count > 0)
+                                {
+                                    <div class="cost-list">
+                                        @foreach (var item in project.Materials.BillOfMaterials)
+                                        {
+                                            <div>
+                                                <span><strong>@item.Name</strong><br />@item.Specification · @item.Quantity.ToString("0.##") @item.Unit</span>
+                                                <strong>
+                                                    @if (item.PriceStatus == "available" && item.UnitPrice.HasValue)
+                                                    {
+                                                        <text>@item.Currency @item.UnitPrice.Value.ToString("N2") · @item.Supplier</text>
+                                                    }
+                                                    else if (item.PriceStatus == "request_quotation")
+                                                    {
+                                                        <text>Request quotation</text>
+                                                    }
+                                                    else
+                                                    {
+                                                        <text>Price unavailable</text>
+                                                    }
+                                                </strong>
+                                                @if (!string.IsNullOrWhiteSpace(item.ProductLink))
+                                                {
+                                                    <a href="@item.ProductLink" target="_blank" rel="noopener noreferrer">Product listing</a>
+                                                }
+                                                @if (item.PriceCheckedAt.HasValue)
+                                                {
+                                                    <small>Checked @item.PriceCheckedAt.Value.ToLocalTime().ToString("g") · @item.PriceSource</small>
+                                                }
+                                            </div>
+                                        }
+                                    </div>
+                                }
                                 @if (project.SupplierProducts.Count > 0)
                                 {
                                     <div class="supplier-grid">
@@ -402,29 +484,32 @@
                                 }
                             </section>
                             break;
-                    }
-                </div>
+                        }
+                    </div>
 
-                <div class="workflow-actions">
-                    @if (currentIndex > 0)
-                    {
-                        <a class="workflow-button secondary"
-                           asp-page="/Index"
-                           asp-route-section="@workflowSections[currentIndex - 1].Item1">← Back: @workflowSections[currentIndex - 1].Item2</a>
-                    }
-                    else
-                    {
-                        <span></span>
-                    }
-                    @if (currentIndex >= 0 && currentIndex < workflowSections.Length - 1)
-                    {
-                        <a class="workflow-button"
-                           asp-page="/Index"
-                           asp-route-section="@workflowSections[currentIndex + 1].Item1">Continue: @workflowSections[currentIndex + 1].Item2 →</a>
-                    }
-                </div>
-            </section>
-        }
+                    <div class="workflow-actions">
+                        @if (currentIndex > 0)
+                        {
+                            <a class="workflow-button secondary"
+                               asp-page="/Index"
+                               asp-route-section="@workflowSections[currentIndex - 1].Item1"
+                               data-async-navigation>← Back: @workflowSections[currentIndex - 1].Item2</a>
+                        }
+                        else
+                        {
+                            <span></span>
+                        }
+                        @if (currentIndex >= 0 && currentIndex < workflowSections.Length - 1)
+                        {
+                            <a class="workflow-button"
+                               asp-page="/Index"
+                               asp-route-section="@workflowSections[currentIndex + 1].Item1"
+                               data-async-navigation>Continue: @workflowSections[currentIndex + 1].Item2 →</a>
+                        }
+                    </div>
+                </section>
+            }
+        </div>
     </section>
 
     <section class="features-section" id="features">
@@ -459,3 +544,7 @@
         <small>© 2026 IdeaForge. All rights reserved.</small>
     </footer>
 </div>
+
+@section Scripts {
+    <script src="~/js/site.js" asp-append-version="true" defer></script>
+}
