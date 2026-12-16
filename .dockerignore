@@ -1,0 +1,10 @@
+.git/
+**/bin/
+**/obj/
+**/.venv/
+**/venv/
+**/__pycache__/
+**/.pytest_cache/
+**/App_Data/
+**/invention-projects.json
+ai_service/
